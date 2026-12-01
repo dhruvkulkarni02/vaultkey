@@ -1,6 +1,8 @@
 include README.md
 include LICENSE
 include SECURITY.md
+include THREAT_MODEL.md
+include CHANGELOG.md
 include requirements.txt
 include pyproject.toml
 recursive-include vaultkey *.py

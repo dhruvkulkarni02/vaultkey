@@ -12,53 +12,23 @@ VaultKey keeps your passwords in a single encrypted file on your own machine and
 > [!WARNING]
 > **There is no password reset and no recovery.** If you forget your master password, or lose your vault file without a backup, your passwords are gone for good. Nobody, including the VaultKey authors, can get them back. Write the master password down somewhere safe, run `vk backup` regularly, and keep the backup somewhere other than this computer. See [Backup and Recovery](#-backup-and-recovery).
 
-## ✨ What's New
+![The VaultKey app](assets/screenshots/app.svg)
 
-### 2.2.2: security hardening, backups you can count on
+## 💡 Why VaultKey?
 
-- **Backup reminders**: VaultKey remembers when you last ran `vk backup`, and `vk add`, `vk audit` and the app's top bar remind you if you never have, or not for 30 days.
-- **Safer restores**: `vk restore` keeps your vault as it was as `<vault>.before-restore-<date>`.
-- **Clear warnings** that a forgotten master password can't be recovered, and that old backups keep the old password after `vk passwd`. See [Backup and Recovery](#-backup-and-recovery).
-- **Copied passwords stay out of clipboard history** and cross-device sync on macOS and Windows.
-- **Imported entries can't send escape sequences** to your terminal.
-- **Exports are always private** (0600, never written through an existing file or symlink) and leave out old passwords.
-- **`--password-stdin`** for `vk backup` and `vk restore` in scripts; `-p/--password` now warns.
-- **[Threat model](THREAT_MODEL.md)** and a rewritten **[security policy](SECURITY.md)**.
+VaultKey is for people who live in a terminal and want their passwords in one encrypted file they control: no account, no server, no browser extension. It has a scriptable CLI (`vk get`, `vk cp`, `--json`) and a full-screen app (`vk`) for browsing and editing.
 
-### 2.2.1: security fixes
+How it compares with tools you may already know:
 
-- **Sessions keep the key in memory only**: `vk unlock` now hands the vault key to a background agent instead of writing it to disk. If you used `vk unlock` with 2.2.0, run `vk lock` once to remove the old session file.
-- **`vk init` no longer deletes an existing vault** before the new one is created; the old vault is renamed aside.
-- **The clipboard helper ignores the current directory**, so a stray `pyperclip.py` or `click.py` where you run `vk cp` can't run code.
-- **Release downloads come with `SHA256SUMS.txt` and signed build provenance** (see [Verifying a download](#verifying-a-download)).
+- **[pass](https://www.passwordstore.org/) / [gopass](https://www.gopass.pw/)** keep one GPG-encrypted file per entry, so entry names are visible as file names, and you need GPG set up. VaultKey encrypts everything, names included, into one file, with nothing to set up beyond a master password. pass's git-based sync and ecosystem are more mature.
+- **[KeePassXC](https://keepassxc.org/)** is a mature desktop app with a CLI and browser integration, and its KDBX format opens in apps on every platform, including phones. Choose it if you want those. VaultKey is terminal-first and much smaller.
+- **[Bitwarden](https://bitwarden.com/)** syncs across devices and browsers through a server, and has had independent security audits. Choose it, or another hosted manager, if you need your passwords on your phone.
 
-### 2.2: a full-screen app
+VaultKey has **not** had an independent security audit. What it protects against, and what it doesn't, is written down in the [threat model](THREAT_MODEL.md).
 
-- **Run `vk` on its own** to open a full-screen terminal app: entries on the left, details on the right, a live search box, and one-key shortcuts for everything.
-- **Everything in one place**: add, edit, rename, delete, password history, generator, **import and export**, backups and changing the master password, all as dialogs.
-- **See what needs fixing**: weak, reused and old passwords are flagged in the list, and `f` shows only those.
-- **Locks itself** after 5 idle minutes (`vk interactive --lock-after N` to change).
+## ✨ What's New in 2.2.3
 
-### 2.1: a friendlier interface
-
-- **Redesigned interactive mode**: arrow-key menus, type-to-filter search, an entry screen with copy, edit, history, rename and delete, and a security check that covers every entry.
-- **Stay unlocked**: `eval "$(vk unlock)"` keeps the vault open for your shell session until it has been idle for 15 minutes, or until `vk lock`.
-- **New commands**: `vk edit`, `vk rename` and `vk history`, plus `vk status` and `vk completion` for shell tab-completion of entry names.
-- **Scriptable output**: `--json` on `get`, `list`, `search`, `audit` and `generate`; status messages go to stderr so the JSON can be piped.
-- **Clearer output everywhere**: consistent colours and symbols, readable tables, and non-zero exit codes on every error.
-
-### 2.0: security and reliability overhaul
-
-- **New vault format**: AES-256-GCM encryption with an Argon2id key. The salt and KDF settings live in the vault file's header, so there is no separate `salt.bin` to lose.
-- **Fast offline guessing removed**: the old format stored a check value derived from a plain SHA-256 of the master password. Anyone with a copy of the vault could test guesses at SHA-256 speed and skip Argon2. That value is gone.
-- **Automatic migration**: older vaults are converted the first time you unlock them. See [Upgrading from 1.0.x](#-upgrading-from-10x).
-- **Crash-safe saves**: the vault is written to a temporary file and then swapped in. A crash or full disk can no longer corrupt it.
-- **Self-contained backups**: `vk backup` writes one file that is all you need, and `vk restore` now works on a new machine with no vault yet.
-- **Clipboard auto-clear that works**: `vk cp` and `vk get --copy` now clear the clipboard after the timeout, even though the command has already exited.
-- **New `vk passwd` command** to change the master password, also available from interactive mode.
-- **Smarter imports**: CSV columns are matched by header name, and several accounts for the same site are all kept.
-- **Honest breach checks**: network errors are reported as errors, not as "no breaches found".
-- **Test suite and CI**: 100+ tests run on Linux, macOS and Windows.
+The app and `vk` commands can now run at the same time without losing each other's changes, old copies of the vault are re-encrypted or offered for deletion when you change the master password, and Python 3.11 or newer is required. Earlier releases are in the [changelog](CHANGELOG.md).
 
 ## 🚀 Features
 
@@ -78,9 +48,7 @@ VaultKey keeps your passwords in a single encrypted file on your own machine and
 
 ## 📸 Screenshots
 
-### The app (`vk`)
-![VaultKey app](assets/screenshots/app.svg)
-
+### Adding an entry in the app (`vk`)
 ![Adding an entry](assets/screenshots/app-new-entry.svg)
 
 ### Password List
@@ -100,7 +68,7 @@ This installs the `vk` and `vaultkey` commands. Upgrade later with `brew upgrade
 
 ### Any platform: pip
 ```bash
-pip install "vaultkey-cli @ https://github.com/dhruvkulkarni02/vaultkey/releases/download/v2.2.2/vaultkey_cli-2.2.2-py3-none-any.whl"
+pip install "vaultkey-cli @ https://github.com/dhruvkulkarni02/vaultkey/releases/download/v2.2.3/vaultkey_cli-2.2.3-py3-none-any.whl"
 ```
 
 Or install the latest source:
@@ -110,6 +78,9 @@ pip install git+https://github.com/dhruvkulkarni02/vaultkey.git
 ```
 
 Both need Python 3.11 or newer, and install the `vaultkey` and `vk` commands. You can also run `python -m vaultkey`. [pipx](https://pipx.pypa.io/) keeps VaultKey in its own environment: run `pipx install` with the same URL.
+
+> [!NOTE]
+> VaultKey isn't on PyPI yet. The package called `vaultkey` there is an unrelated project, so don't `pip install vaultkey`.
 
 ### Windows: standalone executable
 Download `VaultKey-Windows.zip` from the [latest release](https://github.com/dhruvkulkarni02/vaultkey/releases/latest), [verify it](#verifying-a-download), unzip it and run `VaultKey.bat`. Python is not required. The executable isn't code-signed, so SmartScreen may ask you to confirm the first time (**More info → Run anyway**).
@@ -352,6 +323,12 @@ The vault is a single file. Copying it, together with your master password, is e
 
 On Windows, `~` is your user folder (`C:\Users\<you>`), and the files get their permissions from the folder they're in, not from Unix modes. Your user folder is private to you by default; if you keep the vault or exports elsewhere, check who can read that folder.
 
+### More than one computer
+
+VaultKey has no sync of its own. Because the vault is a single file, you can keep it in a folder you already sync (Syncthing, Dropbox, iCloud Drive, OneDrive) and point `VAULTKEY_VAULT` at it on each computer. Changes made on another computer show up once the file has synced; an open app picks them up within a few seconds.
+
+The lock only works within one computer. If you change the vault on two computers before they sync, your sync tool keeps one version and saves the other as a conflict copy, so finish on one before editing on the other. Sync services also keep old versions of files, which still open with whatever master password the vault had then (see the [threat model](THREAT_MODEL.md#5-threats-and-mitigations)). There is no phone app.
+
 ## 🔒 Security Overview
 
 What VaultKey protects against, and what it doesn't, is in the **[threat model](THREAT_MODEL.md)**. To report a vulnerability, see **[SECURITY.md](SECURITY.md)**.
@@ -482,7 +459,7 @@ vaultkey/
 │   ├── breach.py          # Breach detection with HIBP
 │   └── portability.py     # Import/export
 ├── tests/                 # pytest suite
-├── scripts/               # Download statistics
+├── scripts/               # Download statistics, README screenshots
 ├── .github/workflows/     # Tests, executable builds, release packages, daily stats
 ├── pyproject.toml
 ├── requirements.txt
@@ -499,6 +476,10 @@ pytest
 ```
 
 Tests run with low Argon2 settings so they finish in seconds. CI runs them on Ubuntu, macOS and Windows with Python 3.11, 3.13 and 3.14.
+
+### Screenshots
+
+`python scripts/screenshots.py` regenerates the images in `assets/screenshots/` from the current code, using a throwaway demo vault.
 
 ### Download Statistics
 
@@ -540,12 +521,12 @@ If you discover a security vulnerability, please report it privately through a G
 - [x] `vk edit`, `vk rename` and `vk history`
 - [x] JSON output and shell completion
 - [x] Test suite with cross-platform CI
+- [x] Locking, so several VaultKeys can use one vault at once
 
 ### Planned 📋
 - [ ] Automatic rolling backups
 - [ ] TOTP (2FA) codes
 - [ ] Passphrases from a full diceware word list
-- [ ] File locking against concurrent writers
 - [ ] Desktop GUI and browser extension
 
 ## 📄 License
