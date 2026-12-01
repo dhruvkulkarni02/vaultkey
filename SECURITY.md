@@ -82,7 +82,7 @@ The details, and the reasoning behind them, are in [THREAT_MODEL.md](THREAT_MODE
 
 | Version | Fixed |
 |---------|-------|
-| Unreleased | Terminal escape sequences from imported entry data; exports keeping an existing file's permissions or following a symlink; old passwords included in JSON exports; copied passwords reaching clipboard history and sync (macOS, Windows); backup passwords on the command line; excessive KDF limits for crafted files |
+| 2.2.2 | Terminal escape sequences from imported entry data; exports keeping an existing file's permissions or following a symlink; old passwords included in JSON exports; copied passwords reaching clipboard history and sync (macOS, Windows); backup passwords on the command line; excessive KDF limits for crafted files |
 | 2.2.1 | Clipboard helper loading Python modules from the current directory; `vk init` deleting the existing vault before the new one was created; session key stored on disk and usable after the session expired; release downloads without checksums or provenance |
 | 2.0.0 | 1.0.x vault format replaced: it allowed fast offline guessing of the master password |
 

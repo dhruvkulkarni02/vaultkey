@@ -14,6 +14,17 @@ VaultKey keeps your passwords in a single encrypted file on your own machine and
 
 ## ✨ What's New
 
+### 2.2.2: security hardening, backups you can count on
+
+- **Backup reminders**: VaultKey remembers when you last ran `vk backup`, and `vk add`, `vk audit` and the app's top bar remind you if you never have, or not for 30 days.
+- **Safer restores**: `vk restore` keeps your vault as it was as `<vault>.before-restore-<date>`.
+- **Clear warnings** that a forgotten master password can't be recovered, and that old backups keep the old password after `vk passwd`. See [Backup and Recovery](#-backup-and-recovery).
+- **Copied passwords stay out of clipboard history** and cross-device sync on macOS and Windows.
+- **Imported entries can't send escape sequences** to your terminal.
+- **Exports are always private** (0600, never written through an existing file or symlink) and leave out old passwords.
+- **`--password-stdin`** for `vk backup` and `vk restore` in scripts; `-p/--password` now warns.
+- **[Threat model](THREAT_MODEL.md)** and a rewritten **[security policy](SECURITY.md)**.
+
 ### 2.2.1: security fixes
 
 - **Sessions keep the key in memory only**: `vk unlock` now hands the vault key to a background agent instead of writing it to disk. If you used `vk unlock` with 2.2.0, run `vk lock` once to remove the old session file.
@@ -89,7 +100,7 @@ This installs the `vk` and `vaultkey` commands. Upgrade later with `brew upgrade
 
 ### Any platform: pip
 ```bash
-pip install "vaultkey-cli @ https://github.com/dhruvkulkarni02/vaultkey/releases/download/v2.2.1/vaultkey_cli-2.2.1-py3-none-any.whl"
+pip install "vaultkey-cli @ https://github.com/dhruvkulkarni02/vaultkey/releases/download/v2.2.2/vaultkey_cli-2.2.2-py3-none-any.whl"
 ```
 
 Or install the latest source:
