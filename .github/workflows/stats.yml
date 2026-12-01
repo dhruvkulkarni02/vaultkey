@@ -1,12 +1,11 @@
 name: Download Stats
 
-# Once a day, append release download counts and 14-day traffic totals for
-# vaultkey and homebrew-vaultkey to stats/downloads.csv on the `stats` branch.
-# GitHub only keeps traffic data for 14 days, so this is the long-term record.
+# Once a day, append release download counts for vaultkey and
+# homebrew-vaultkey to stats/downloads.csv on the `stats` branch.
 #
-# Traffic metrics need the STATS_TOKEN repository secret: a fine-grained PAT
-# with read access to "Administration" on both repositories. Without it the
-# job records download counts only and logs a warning.
+# Only the workflow's own short-lived token is used: no stored secret. Clone
+# and view counts need a token with push access, so they aren't recorded here.
+# To record them, run `scripts/download-stats.sh` yourself (signed in with gh).
 
 on:
   schedule:
@@ -37,17 +36,10 @@ jobs:
 
     - name: Append today's rows
       env:
-        GH_TOKEN: ${{ secrets.STATS_TOKEN || github.token }}
-        HAVE_STATS_TOKEN: ${{ secrets.STATS_TOKEN != '' }}
+        GH_TOKEN: ${{ github.token }}
       run: |
         export STATS_DATE=$(date -u +%F)
-        args=()
-        if [ "$HAVE_STATS_TOKEN" != true ]; then
-          echo "::warning::STATS_TOKEN is not set; skipping clone and view metrics"
-          args=(--no-traffic)
-        fi
-
-        rows=$(scripts/download-stats.sh "${args[@]}")
+        rows=$(scripts/download-stats.sh --no-traffic)
         csv=stats-branch/stats/downloads.csv
         mkdir -p "$(dirname "$csv")"
         [ -f "$csv" ] || echo "date,repo,metric,key,value" > "$csv"

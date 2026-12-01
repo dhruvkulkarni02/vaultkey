@@ -15,9 +15,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Ubuntu 24.04: setup-python has no Python 3.9 for newer Ubuntu images
+        # Ubuntu is pinned so a new runner image can't change the matrix under us.
+        # Pythons: the oldest and the two newest supported (3.9 and 3.10 have reached end of life).
         os: [ubuntu-24.04, macos-latest, windows-latest]
-        python-version: ['3.9', '3.12', '3.13']
+        python-version: ['3.11', '3.13', '3.14']
 
     runs-on: ${{ matrix.os }}
 
