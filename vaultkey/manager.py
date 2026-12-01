@@ -1,16 +1,20 @@
 """
 manager.py - Main password manager class that orchestrates all functionality
 """
+import contextlib
+import functools
+import glob
 import json
 import os
 import time
-from typing import Dict, Optional, List, Tuple
+from typing import Dict, Iterator, Optional, List, Tuple
 from datetime import datetime
 
 from .crypto import Crypto, legacy_decrypt
 from .errors import (
     DecryptionError,
     LockoutError,
+    VaultChangedError,
     VaultExistsError,
     VaultFormatError,
     VaultLockedError,
@@ -20,6 +24,17 @@ from .storage import CURRENT_VERSION, Storage
 from .generator import generate_password
 
 DEFAULT_VAULT_PATH = os.path.join("~", ".vaultkey", "passwords.encrypted")
+
+
+def _writes(method):
+    """Run a method that changes the vault under the vault's write lock, starting
+    from the latest saved version, so changes made meanwhile by another VaultKey
+    (the app, a `vk` command) are kept rather than overwritten"""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._writing():
+            return method(self, *args, **kwargs)
+    return wrapper
 
 
 def default_vault_path() -> str:
@@ -41,6 +56,10 @@ class PasswordManager:
         self.storage = Storage(storage_file or default_vault_path())
         self.unlocked = False
         self._cached_passwords = {}
+        # Fingerprint of the vault file this data was read from or last written as
+        self._disk_fingerprint = None
+        # Earlier copies re-encrypted by the last change_master_password()
+        self.reencrypted_copies: List[str] = []
         self.migrated_from_version = None  # Set when unlock() upgraded a 1.0.x vault
         
         # VaultKey 1.0.x kept the KDF salt in a separate file next to the vault
@@ -66,15 +85,19 @@ class PasswordManager:
             VaultExistsError: If vault already exists
             ValueError: If the master password is empty
         """
-        if self.storage.exists():
-            raise VaultExistsError("Vault already exists! Use unlock() instead.")
         if not master_password:
             raise ValueError("Master password must not be empty")
         
         # Create encryption key (with a fresh random salt) from master password
         self.crypto.create_key(master_password)
         
-        # Create empty vault with metadata
+        with self._writing(refresh=False):
+            if self.storage.exists():
+                raise VaultExistsError("Vault already exists! Use unlock() instead.")
+            self._create_empty_vault()
+        self.unlocked = True
+
+    def _create_empty_vault(self) -> None:
         self._cached_passwords = {
             "version": "1.1",  # Updated version for history support
             "created": datetime.now().isoformat(),
@@ -85,7 +108,6 @@ class PasswordManager:
             }
         }
         self._save()
-        self.unlocked = True
     
     def unlock(self, master_password: str) -> bool:
         """
@@ -113,7 +135,7 @@ class PasswordManager:
         if not self.storage.exists():
             raise VaultNotFoundError("No vault exists! Create one with create_vault() first.")
         
-        version, data = self.storage.load()
+        version, data, fingerprint = self.storage.read()
         try:
             if version == CURRENT_VERSION:
                 crypto, decrypted_data = Crypto.from_envelope(master_password, data)
@@ -127,6 +149,7 @@ class PasswordManager:
             return False
         
         self._cached_passwords = json.loads(decrypted_data)
+        self._disk_fingerprint = fingerprint
         self.unlocked = True
         self.failed_attempts = 0
         self.lockout_until = None
@@ -135,7 +158,8 @@ class PasswordManager:
             # Re-encrypt the 1.0.x vault in the current format, with a fresh salt
             self.crypto = Crypto()
             self.crypto.create_key(master_password)
-            self._save()
+            with self._writing(refresh=False):
+                self._save()
             self.migrated_from_version = version
         else:
             self.crypto = crypto
@@ -157,7 +181,7 @@ class PasswordManager:
         if not self.storage.exists():
             raise VaultNotFoundError("No vault exists! Create one with create_vault() first.")
         
-        version, data = self.storage.load()
+        version, data, fingerprint = self.storage.read()
         if version != CURRENT_VERSION:
             return False
         try:
@@ -166,6 +190,7 @@ class PasswordManager:
             return False
         
         self._cached_passwords = json.loads(decrypted_data)
+        self._disk_fingerprint = fingerprint
         self.crypto = crypto
         self.unlocked = True
         return True
@@ -200,18 +225,21 @@ class PasswordManager:
             if "history" not in data:
                 data["history"] = []
         
-        self._save()
+        with self._writing(refresh=False):
+            self._save()
     
     def lock(self) -> None:
         """Lock the vault and clear cached passwords from memory"""
         self.unlocked = False
         self._cached_passwords = {}
+        self._disk_fingerprint = None
         self.crypto.key = None
     
     def is_unlocked(self) -> bool:
         """Check if the vault is currently unlocked"""
         return self.unlocked
     
+    @_writes
     def add_password(
         self, 
         site: str, 
@@ -330,6 +358,7 @@ class PasswordManager:
         
         return password_data.get("history", [])
     
+    @_writes
     def clear_history(self, site: str = None) -> int:
         """
         Clear password history for a specific site or all sites.
@@ -424,6 +453,7 @@ class PasswordManager:
         ]
         return sorted(matches)
     
+    @_writes
     def delete_password(self, site: str) -> bool:
         """
         Delete a password from the vault.
@@ -443,6 +473,7 @@ class PasswordManager:
             return True
         return False
     
+    @_writes
     def rename_entry(self, site: str, new_site: str) -> bool:
         """
         Rename an entry, keeping its password, history and timestamps.
@@ -466,6 +497,7 @@ class PasswordManager:
         self._save()
         return True
     
+    @_writes
     def update_password(
         self, 
         site: str, 
@@ -587,6 +619,7 @@ class PasswordManager:
         
         return export_data
     
+    @_writes
     def import_entries(self, entries: Dict[str, Dict], overwrite: bool = False) -> Tuple[List[str], List[str]]:
         """
         Add many entries with a single save, so an import either fully lands or not at all.
@@ -624,11 +657,53 @@ class PasswordManager:
             self._save()
         return imported, skipped
     
+    def reload_if_changed(self) -> bool:
+        """
+        Pick up changes another VaultKey process saved since this one last read
+        or wrote the vault.
+
+        Returns:
+            True if the vault had changed and was reloaded
+
+        Raises:
+            VaultChangedError: The vault no longer opens with this key: its master
+                password was changed, or it was replaced (e.g. by 'vk init')
+        """
+        if not self.unlocked:
+            raise VaultLockedError("Vault is locked! Call unlock() first.")
+        version, data, fingerprint = self.storage.read()
+        if fingerprint is None or fingerprint == self._disk_fingerprint:
+            # Unchanged, or deleted: saving will write it out again
+            return False
+        try:
+            if version != CURRENT_VERSION:
+                raise DecryptionError("Not a current-format vault")
+            decrypted_data = self.crypto.decrypt(data)
+        except (DecryptionError, VaultFormatError):
+            raise VaultChangedError(
+                "The vault was changed elsewhere and no longer opens with the master password "
+                "used here: it was changed, or the vault was replaced. Unlock it again."
+            ) from None
+        self._cached_passwords = json.loads(decrypted_data)
+        self._disk_fingerprint = fingerprint
+        return True
+
+    @contextlib.contextmanager
+    def _writing(self, refresh: bool = True) -> Iterator[None]:
+        """Hold the write lock; on taking it, first reload the vault if it changed (see _writes)"""
+        with self.storage.locked() as outermost:
+            if refresh and outermost and self.unlocked:
+                self.reload_if_changed()
+            yield
+
     def _save(self, crypto: Optional[Crypto] = None) -> None:
-        """Encrypt the current password data and atomically replace the vault file"""
+        """Encrypt the current password data and atomically replace the vault file.
+
+        Callers hold the write lock (see _writing)."""
         json_data = json.dumps(self._cached_passwords, indent=2)
-        self.storage.save((crypto or self.crypto).encrypt(json_data))
+        self._disk_fingerprint = self.storage.save((crypto or self.crypto).encrypt(json_data))
     
+    @_writes
     def create_secure_backup(self, backup_password: str, backup_path: Optional[str] = None) -> str:
         """
         Create a self-contained encrypted backup, protected by its own password.
@@ -672,6 +747,7 @@ class PasswordManager:
         
         return backup_path
     
+    @_writes
     def restore_from_backup(
         self,
         backup_path: str,
@@ -755,10 +831,75 @@ class PasswordManager:
         
         new_crypto = Crypto()
         new_crypto.create_key(new_password)
-        self._save(new_crypto)
-        self.crypto = new_crypto
+        with self._writing():  # also picks up changes saved since unlock()
+            old_crypto = self.crypto
+            self._save(new_crypto)
+            self.crypto = new_crypto
+            self.reencrypted_copies = self._reencrypt_copies(old_crypto, new_crypto)
         
         return True
+
+    def _copy_candidates(self) -> List[str]:
+        """Files beside the vault that may hold an old copy of it: copies kept by
+        'vk restore' and 'vk init', and temporary files left by an interrupted save"""
+        vault = os.path.abspath(self.storage.filename)
+        directory = os.path.dirname(vault)
+        patterns = [
+            glob.escape(vault) + ".before-restore-*",
+            glob.escape(vault) + ".replaced-*",
+            os.path.join(glob.escape(directory), ".vaultkey-*.tmp"),
+        ]
+        stale = time.time() - 600  # a temporary file younger than this may be a save in progress
+        paths = set()
+        for pattern in patterns:
+            for path in glob.glob(pattern):
+                if path.endswith((".lock", ".session")):
+                    continue  # a copy's own lock or session file, if it was ever opened
+                if path.endswith(".tmp") and os.path.getmtime(path) > stale:
+                    continue
+                if os.path.isfile(path):
+                    paths.add(path)
+        return sorted(paths)
+
+    def _reencrypt_copies(self, old_crypto: Crypto, new_crypto: Crypto) -> List[str]:
+        """Re-encrypt copies of this vault that 'vk restore' kept, if they open with
+        the old key, so they don't keep working with the old master password"""
+        done = []
+        vault = os.path.abspath(self.storage.filename)
+        for path in self._copy_candidates():
+            if not path.startswith(vault + ".before-restore-"):
+                continue
+            try:
+                version, data = Storage(path).load()
+                if version != CURRENT_VERSION:
+                    continue
+                Storage(path).save(new_crypto.encrypt(old_crypto.decrypt(data)))
+            except (DecryptionError, VaultFormatError, OSError):
+                continue
+            done.append(path)
+        return done
+
+    def old_copies(self) -> List[str]:
+        """
+        Old copies of a vault beside this one that don't open with its current
+        key: anyone who knows an earlier master password (or that of a vault
+        'vk init' replaced) can open them.
+        """
+        if not self.unlocked:
+            raise VaultLockedError("Vault is locked! Call unlock() first.")
+        old = []
+        for path in self._copy_candidates():
+            try:
+                version, data = Storage(path).load()
+                if version == CURRENT_VERSION:
+                    self.crypto.decrypt(data)
+                    continue  # uses the current master password
+            except (DecryptionError, VaultFormatError):
+                pass
+            except OSError:
+                continue
+            old.append(path)
+        return old
 
 
 def _read_legacy_salt(salt_file: str) -> bytes:

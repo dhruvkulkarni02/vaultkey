@@ -29,3 +29,12 @@ class DecryptionError(VaultError):
 
 class VaultFormatError(VaultError):
     """The file is not a vault/backup VaultKey understands, or it is malformed"""
+
+
+class VaultBusyError(VaultError):
+    """Another VaultKey process kept the vault locked for too long"""
+
+
+class VaultChangedError(VaultError):
+    """The vault file was changed by another process in a way this one can't follow
+    (its master password was changed, or it was replaced), so it must be unlocked again"""

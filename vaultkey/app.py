@@ -25,7 +25,7 @@ from textual.widgets import Button, Checkbox, DataTable, Footer, Input, Label, S
 
 from . import __version__, ui
 from .clipboard import copy_with_autoclear
-from .errors import VaultError
+from .errors import VaultChangedError, VaultError
 from .generator import generate_password
 from .manager import PasswordManager
 from .portability import VaultExporter, VaultImporter
@@ -327,8 +327,30 @@ class VaultScreen(Screen):
         table.add_column("", key="issues")
         self.refresh_entries()
         table.focus()
+        self.set_interval(2, self.check_for_changes)
 
     # Data -------------------------------------------------------------------
+
+    def check_for_changes(self) -> None:
+        """Show changes saved meanwhile by another VaultKey (a 'vk' command, another app)"""
+        if not self.pm.is_unlocked():
+            return
+        try:
+            changed = self.pm.reload_if_changed()
+        except VaultChangedError as e:
+            self.app.lock_vault(str(e))
+            return
+        except (VaultError, OSError):
+            return
+        if changed:
+            self.refresh_entries()
+            self.notify("Showing changes saved by another VaultKey")
+
+    def vault_error(self, error: Exception, title: str) -> None:
+        if isinstance(error, VaultChangedError):
+            self.app.lock_vault(str(error))
+        else:
+            self.notify(ui.clean(error), title=title, severity="error")
 
     def refresh_entries(self, select: Optional[str] = None) -> None:
         table = self.query_one("#entries", DataTable)
@@ -530,7 +552,7 @@ class VaultScreen(Screen):
                 self.pm.update_password(site, new_password=changed_password,
                                         new_username=data["username"], new_notes=data["notes"])
         except (VaultError, ValueError, OSError) as e:
-            self.notify(str(e), title="Not saved", severity="error")
+            self.vault_error(e, "Not saved")
             return
         self.refresh_entries(select=site)
         self.notify(f"Saved {ui.clean(site)}")
@@ -545,7 +567,11 @@ class VaultScreen(Screen):
 
         def confirmed(yes: Optional[bool]) -> None:
             if yes:
-                self.pm.delete_password(site)
+                try:
+                    self.pm.delete_password(site)
+                except (VaultError, OSError) as e:
+                    self.vault_error(e, "Not deleted")
+                    return
                 self.refresh_entries()
                 self.notify(f"Deleted {ui.clean(site)}")
 
@@ -567,7 +593,7 @@ class VaultScreen(Screen):
             try:
                 added, skipped = self.pm.import_entries(entries)
             except (VaultError, OSError) as e:
-                self.notify(str(e), title="Import failed", severity="error")
+                self.vault_error(e, "Import failed")
                 return
             self.refresh_entries()
             self.notify(f"Imported {len(added)} entr{'y' if len(added) == 1 else 'ies'}"
@@ -1132,17 +1158,25 @@ class ChangePasswordScreen(Dialog):
     def run_change(self, current: str, new: str) -> None:
         try:
             changed = self.app.pm.change_master_password(current, new)
-        except VaultError as e:
-            self.app.call_from_thread(self.failed, str(e))
+            old_copies = self.app.pm.old_copies() if changed else []
+        except (VaultError, ValueError, OSError) as e:
+            self.app.call_from_thread(self.failed, ui.clean(e))
             return
         if changed:
             end_session(self.app.pm.storage.filename)
-            self.app.call_from_thread(self.done)
+            self.app.call_from_thread(self.done, len(self.app.pm.reencrypted_copies), old_copies)
         else:
             self.app.call_from_thread(self.failed, "The current master password is wrong")
 
-    def done(self) -> None:
-        self.app.notify("Master password changed", title="Done")
+    def done(self, reencrypted: int, old_copies: List[str]) -> None:
+        self.app.notify("Master password changed"
+                        + (f". Re-encrypted {reencrypted} cop{'y' if reencrypted == 1 else 'ies'} kept by 'vk restore'."
+                           if reencrypted else ""), title="Done")
+        if old_copies:
+            self.app.notify("These old copies of a vault still open with an earlier master password. "
+                            "Delete them once you're sure you don't need them:\n"
+                            + "\n".join(ui.clean(path) for path in old_copies),
+                            title="Old copies", severity="warning", timeout=30)
         self.dismiss(True)
 
     def failed(self, message: str) -> None:

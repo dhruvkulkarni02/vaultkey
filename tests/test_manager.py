@@ -1,17 +1,21 @@
 import hashlib
 import hmac
+import multiprocessing
 import os
+import shutil
 
 import pytest
 
 from vaultkey.errors import (
     LockoutError,
+    VaultBusyError,
+    VaultChangedError,
     VaultExistsError,
     VaultFormatError,
     VaultLockedError,
 )
 from vaultkey.manager import PasswordManager, default_vault_path
-from vaultkey.storage import CURRENT_VERSION
+from vaultkey.storage import CURRENT_VERSION, Storage
 
 from conftest import write_legacy_vault
 
@@ -39,7 +43,9 @@ def test_create_add_and_reopen(pm, vault_path):
 
 
 def test_vault_is_single_self_contained_file(pm, vault_path):
-    assert os.listdir(os.path.dirname(vault_path)) == ["passwords.encrypted"]
+    # Beside the vault there is only its empty lock file
+    assert sorted(os.listdir(os.path.dirname(vault_path))) == ["passwords.encrypted", "passwords.encrypted.lock"]
+    assert os.path.getsize(vault_path + ".lock") == 0
 
 
 def test_create_refuses_existing_vault_and_empty_password(pm, vault_path, tmp_path):
@@ -244,3 +250,89 @@ def test_backup_reminder():
     assert ui.backup_reminder(datetime.now().isoformat()) is None
     old = (datetime.now() - timedelta(days=45)).isoformat()
     assert "last backup was" in ui.backup_reminder(old)
+
+
+# --- several VaultKeys at once -------------------------------------------------
+
+def test_changes_from_another_process_are_kept(pm, vault_path):
+    other = reopen(vault_path)           # e.g. the app, open while 'vk add' runs
+    pm.add_password("first.com", "me", "one")
+    other.add_password("second.com", "me", "two")
+    pm.delete_password("github.com")
+
+    sites = reopen(vault_path).list_sites()
+    assert sites == ["first.com", "second.com"]
+    assert other.reload_if_changed()
+    assert other.list_sites() == sites
+    assert not other.reload_if_changed()
+
+
+def test_write_after_password_change_elsewhere_is_refused(pm, vault_path):
+    other = reopen(vault_path)
+    assert pm.change_master_password(MASTER, "a new master password")
+    with pytest.raises(VaultChangedError):
+        other.add_password("lost.com", "me", "secret")
+    # The vault was not written back under the old password
+    assert not PasswordManager(vault_path).unlock(MASTER)
+    assert reopen(vault_path, "a new master password").list_sites() == ["github.com"]
+
+
+def test_password_change_keeps_changes_made_meanwhile(pm, vault_path):
+    other = reopen(vault_path)
+    other.add_password("meanwhile.com", "me", "secret")
+    assert pm.change_master_password(MASTER, "a new master password")
+    assert "meanwhile.com" in reopen(vault_path, "a new master password").list_sites()
+
+
+def test_write_waits_for_the_lock_then_gives_up(pm, vault_path):
+    holder = Storage(vault_path)
+    with holder.locked():
+        with pytest.raises(VaultBusyError):
+            with Storage(vault_path).locked(timeout=0.2):
+                pass
+    with Storage(vault_path).locked(timeout=0.2) as took:
+        assert took
+
+
+def _add_entries(vault_path, crypto, prefix, count):
+    manager = PasswordManager(vault_path)
+    assert manager.unlock_with_crypto(crypto)
+    for i in range(count):
+        manager.add_password(f"{prefix}-{i}.com", "me", "secret")
+
+
+def test_concurrent_processes_lose_no_entries(pm, vault_path):
+    context = multiprocessing.get_context("spawn")
+    workers = [context.Process(target=_add_entries, args=(vault_path, pm.crypto, f"p{n}", 10)) for n in range(4)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(60)
+        assert worker.exitcode == 0
+    assert len(reopen(vault_path).list_sites()) == 1 + 4 * 10
+
+
+# --- old copies -----------------------------------------------------------------
+
+def test_password_change_reencrypts_copies_kept_by_restore(pm, vault_path, tmp_path):
+    kept = vault_path + ".before-restore-20260101_000000"
+    shutil.copy2(vault_path, kept)
+    replaced = vault_path + ".replaced-20250101_000000"
+    PasswordManager(replaced).create_vault("the old vault's password")
+
+    assert pm.change_master_password(MASTER, "a new master password")
+    assert pm.reencrypted_copies == [kept]
+    assert not PasswordManager(kept).unlock(MASTER)
+    assert reopen(kept, "a new master password").list_sites() == ["github.com"]
+    assert pm.old_copies() == [replaced]
+
+
+def test_old_copies_include_stale_temporary_files_only(pm, vault_path):
+    directory = os.path.dirname(vault_path)
+    stale = os.path.join(directory, ".vaultkey-stale.tmp")
+    fresh = os.path.join(directory, ".vaultkey-fresh.tmp")
+    for path in (stale, fresh):
+        with open(path, "wb") as f:
+            f.write(b"VAULTKEY_V3:half-written")
+    os.utime(stale, (0, 0))
+    assert pm.old_copies() == [stale]

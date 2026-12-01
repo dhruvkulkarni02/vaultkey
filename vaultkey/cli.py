@@ -254,19 +254,23 @@ def init():
     # Only now that the new vault is certain, move the old one (and the salt
     # file VaultKey 1.0 kept beside it) out of the way
     moved = []
-    if replacing:
-        suffix = f".replaced-{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-        end_session(pm.storage.filename)
-        for path in (pm.storage.filename, pm.legacy_salt_file):
-            if os.path.exists(path):
-                os.replace(path, path + suffix)
-                moved.append((path, path + suffix))
-
     try:
-        pm.create_vault(password)
+        # Locked, so another VaultKey can't save the old vault back in between
+        with pm.storage.locked():
+            if replacing:
+                suffix = f".replaced-{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+                end_session(pm.storage.filename)
+                for path in (pm.storage.filename, pm.legacy_salt_file):
+                    if os.path.exists(path):
+                        os.replace(path, path + suffix)
+                        moved.append((path, path + suffix))
+            try:
+                pm.create_vault(password)
+            except (VaultError, ValueError, OSError):
+                for original, renamed in moved:
+                    os.replace(renamed, original)
+                raise
     except (VaultError, ValueError, OSError) as e:
-        for original, renamed in moved:
-            os.replace(renamed, original)
         ui.fail(f"Could not create the vault: {user(e)}")
     for original, renamed in moved:
         if original == pm.storage.filename:
@@ -964,12 +968,29 @@ def passwd():
         pm.change_master_password(current, new_password)
         end_session(pm.storage.filename)
         ui.success("Master password changed. Any 'vk unlock' session has ended.")
-        ui.warning("Existing backups still open with your OLD master password. If it may be known to "
-                   "someone else, make a new backup with 'vk backup' and delete the old ones.")
+        if pm.reencrypted_copies:
+            count = len(pm.reencrypted_copies)
+            ui.info(f"Re-encrypted {count} cop{'y' if count == 1 else 'ies'} kept by 'vk restore' "
+                    "with the new master password.")
+        old_copies = pm.old_copies()
     except (VaultError, ValueError, OSError) as e:
         ui.fail(f"Could not change the master password: {user(e)}")
     finally:
         pm.lock()
+
+    if old_copies:
+        ui.warning("These old copies of a vault still open with an earlier master password:")
+        for path in old_copies:
+            ui.err_console.print(f"  {user(path)}")
+        if click.confirm("Delete them?", default=False, err=True):
+            for path in old_copies:
+                try:
+                    os.remove(path)
+                except OSError as e:
+                    ui.error(f"Could not delete {user(path)}: {user(e.strerror or e)}")
+            ui.success("Deleted")
+    ui.warning("Existing backups still open with your OLD master password. If it may be known to "
+               "someone else, make a new backup with 'vk backup' and delete the old ones.")
 
 
 def _shell_export(token: str, shell: str) -> str:

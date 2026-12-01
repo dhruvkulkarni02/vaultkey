@@ -2,6 +2,7 @@ import importlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import types
@@ -10,6 +11,7 @@ import pytest
 from click.testing import CliRunner
 
 from vaultkey import clipboard, helpers
+from vaultkey.manager import PasswordManager
 
 # `vaultkey.cli` the attribute is the click group; we need the module
 cli_module = importlib.import_module("vaultkey.cli")
@@ -559,3 +561,20 @@ def _json(result):
     text = result.output
     start = min(i for i in (text.find("["), text.find("{")) if i >= 0)
     return text[start:]
+
+
+def test_passwd_offers_to_delete_copies_with_an_old_password(run, vault_path):
+    init_vault(run)
+    replaced = vault_path + ".replaced-20250101_000000"
+    PasswordManager(replaced).create_vault("the old vault's password")
+    kept = vault_path + ".before-restore-20260101_000000"
+    shutil.copy2(vault_path, kept)
+
+    result = run(["passwd"], secrets=[MASTER, NEW_MASTER, NEW_MASTER], input="y\n")
+    assert result.exit_code == 0, result.output
+    output = " ".join(result.output.split())
+    assert "Re-encrypted 1 copy kept by 'vk restore'" in output
+    assert "still open with an earlier master password" in output
+    assert not os.path.exists(replaced)
+    assert os.path.exists(kept)
+    assert run(["list"], secrets=[NEW_MASTER], vault=kept).exit_code == 0

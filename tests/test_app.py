@@ -385,3 +385,35 @@ def test_needs_a_terminal(pm, monkeypatch):
     monkeypatch.setattr(app_module.sys.stdin, "isatty", lambda: False, raising=False)
     with pytest.raises(SystemExit):
         app_module.run_app(pm)
+
+
+def test_shows_changes_saved_by_another_vaultkey(pm, vault_path):
+    async def scenario(app, pilot):
+        other = PasswordManager(vault_path)
+        assert other.unlock(MASTER)
+        other.add_password("added-elsewhere.com", "me", "secret")
+        app.screen.check_for_changes()
+        await settle(app, pilot)
+        assert "added-elsewhere.com" in table_sites(app)
+
+        # Saving here keeps the other change
+        app.screen.save_entry(None, {"site": "added-here.com", "username": "me", "password": "pw", "notes": ""})
+        assert {"added-elsewhere.com", "added-here.com"} <= set(_sites(vault_path))
+    run(pm, scenario)
+
+
+def test_locks_when_the_master_password_changes_elsewhere(pm, vault_path):
+    async def scenario(app, pilot):
+        other = PasswordManager(vault_path)
+        assert other.change_master_password(MASTER, "a different master password")
+        app.screen.check_for_changes()
+        await settle(app, pilot)
+        assert isinstance(app.screen, UnlockScreen)
+        assert not app.pm.is_unlocked()
+    run(pm, scenario)
+
+
+def _sites(vault_path):
+    manager = PasswordManager(vault_path)
+    assert manager.unlock(MASTER)
+    return manager.list_sites()
