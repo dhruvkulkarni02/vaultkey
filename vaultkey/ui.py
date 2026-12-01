@@ -20,6 +20,7 @@ err_console = Console(stderr=True, highlight=False)
 
 MASK = "••••••••"
 OLD_AFTER_DAYS = 90
+BACKUP_REMINDER_DAYS = 30
 
 
 # Control characters (ESC starts terminal escape sequences, which could retitle
@@ -109,6 +110,16 @@ def format_age(days: Optional[int]) -> str:
     if days < 365:
         return f"{days // 30}mo ago"
     return f"{days // 365}y ago"
+
+
+def backup_reminder(last_backup: Optional[str]) -> Optional[str]:
+    """A reminder to back up if the vault has never been backed up, or not recently"""
+    if not last_backup:
+        return "This vault has never been backed up. If the file is lost, so is every entry."
+    days = age_in_days(last_backup)
+    if days is not None and days > BACKUP_REMINDER_DAYS:
+        return f"Your last backup was {format_age(days)}. Entries added since then aren't in it."
+    return None
 
 
 def entry_json(site: str, entry: dict, include_password: bool) -> dict:

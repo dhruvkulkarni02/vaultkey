@@ -212,7 +212,7 @@ class CreateVaultScreen(Screen):
             yield Checkbox("Use it even though it's weak", id="accept-weak", classes="hidden")
             yield Static(id="message")
             yield Button("Create vault", variant="primary", id="create")
-            yield Static("It protects everything and cannot be recovered if you forget it.\n"
+            yield Static("There is no reset: if you forget it, every entry is lost. Write it down somewhere safe.\n"
                          "A passphrase of four or more random words is strong and memorable.", classes="hint")
 
     def on_mount(self) -> None:
@@ -250,9 +250,15 @@ class CreateVaultScreen(Screen):
     def create_vault(self, password: str) -> None:
         try:
             self.app.pm.create_vault(password)
-            self.app.call_from_thread(self.app.show_vault)
+            self.app.call_from_thread(self.created)
         except (VaultError, ValueError, OSError) as e:
             self.app.call_from_thread(self.failed, str(e))
+
+    def created(self) -> None:
+        self.app.show_vault()
+        self.app.notify("Back up regularly (press b) and keep the backup off this computer. Without the master "
+                        "password or a backup, nothing can be recovered.", title="Vault created",
+                        severity="warning", timeout=15)
 
     def failed(self, error: str) -> None:
         self.query_one("#create", Button).disabled = False
@@ -380,6 +386,9 @@ class VaultScreen(Screen):
             text.append("   [showing problems only · f]", style="dim")
         if self.app.lock_after:
             text.append(f"   auto-lock {self.app.lock_after}m", style="dim")
+        if ui.backup_reminder(self.pm.get_vault_info()["last_backup"]):
+            text.append("   ")
+            text.append("back up · b", style="bold yellow")
         self.query_one("#stats", Static).update(text)
 
     def show_detail(self) -> None:
@@ -570,7 +579,7 @@ class VaultScreen(Screen):
         self.app.push_screen(ExportScreen())
 
     def action_backup(self) -> None:
-        self.app.push_screen(BackupScreen())
+        self.app.push_screen(BackupScreen(), lambda path: self.update_stats())
 
     def action_change_password(self) -> None:
         self.app.push_screen(ChangePasswordScreen())
@@ -1020,11 +1029,13 @@ class BackupScreen(Dialog):
         default = f"~/vaultkey_backup_{datetime.now().strftime('%Y%m%d_%H%M%S')}.vkbak"
         with Vertical(classes="dialog"):
             yield Static("Create a backup", classes="dialog-title")
-            yield Static("A single encrypted file with everything in your vault. Keep it somewhere other than this "
-                         "computer; restore it with 'vk restore'.", classes="muted")
+            yield Static("A single encrypted file with everything in your vault. Copy it somewhere other than this "
+                         "computer: if the computer is lost, a backup on it is lost too. Restore with 'vk restore'.",
+                         classes="muted")
             yield Label("Save to", classes="field-label")
             yield Input(default, id="path")
-            yield Label("Backup password (can be your master password)", classes="field-label")
+            yield Label("Backup password (can be your master password). Without it, the backup can't be opened.",
+                        classes="field-label")
             yield Input(password=True, id="password")
             yield Input(password=True, placeholder="Confirm backup password", id="confirm")
             yield Static(id="error")
@@ -1085,8 +1096,8 @@ class ChangePasswordScreen(Dialog):
             with Horizontal(classes="buttons"):
                 yield Button("Cancel", id="cancel")
                 yield Button("Change", id="change", variant="success")
-            yield Static("Backups keep the password they were made with. A 'vk unlock' session ends.",
-                         classes="hint")
+            yield Static("Existing backups still open with the OLD password: if it may be known to someone, make a "
+                         "new backup and delete the old ones. A 'vk unlock' session ends.", classes="hint")
 
     def on_mount(self) -> None:
         self.query_one("#current", Input).focus()

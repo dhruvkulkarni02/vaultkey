@@ -294,12 +294,14 @@ def test_backup(pm, tmp_path):
     target = tmp_path / "vault.vkbak"
 
     async def scenario(app, pilot):
+        assert "back up" in plain(app.screen.query_one("#stats", Static))  # never backed up yet
         await pilot.press("b")
         app.screen.query_one("#path", Input).value = str(target)
         app.screen.query_one("#password", Input).value = "backup-pw"
         app.screen.query_one("#confirm", Input).value = "backup-pw"
         await click(pilot, "#create")
         await settle(app, pilot)
+        assert "back up" not in plain(app.screen.query_one("#stats", Static))
 
     run(pm, scenario)
     restored = PasswordManager(str(tmp_path / "restored"))

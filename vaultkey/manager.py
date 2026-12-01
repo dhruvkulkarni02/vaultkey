@@ -540,6 +540,7 @@ class PasswordManager:
             "password_count": len(self._cached_passwords["passwords"]),
             "history_entries": total_history,
             "history_enabled": self._cached_passwords.get("settings", {}).get("history_enabled", True),
+            "last_backup": self._cached_passwords.get("last_backup"),
             "file_info": self.storage.get_file_info()
         }
     
@@ -664,6 +665,10 @@ class PasswordManager:
         backup_crypto = Crypto()
         backup_crypto.create_key(backup_password)
         Storage(backup_path).save(backup_crypto.encrypt(json.dumps(backup_data, indent=2)))
+        
+        # Remembered so VaultKey can remind you when there's no recent backup
+        self._cached_passwords["last_backup"] = datetime.now().isoformat()
+        self._save()
         
         return backup_path
     

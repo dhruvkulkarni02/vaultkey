@@ -223,3 +223,24 @@ def test_failed_reverification_keeps_session_unlocked(pm):
     assert pm.change_master_password("wrong", "new") is False
     assert pm.is_unlocked()
     assert pm.get_password("github.com")["password"] == "gh-secret"
+
+
+def test_backup_records_when_it_was_made(pm, tmp_path):
+    assert pm.get_vault_info()["last_backup"] is None
+    pm.create_secure_backup("backup-pw", str(tmp_path / "b.vkbak"))
+    last = pm.get_vault_info()["last_backup"]
+    assert last is not None
+
+    reopened = PasswordManager(pm.storage.filename)
+    assert reopened.unlock(MASTER)
+    assert reopened.get_vault_info()["last_backup"] == last  # saved in the vault itself
+
+
+def test_backup_reminder():
+    from datetime import datetime, timedelta
+    from vaultkey import ui
+
+    assert "never been backed up" in ui.backup_reminder(None)
+    assert ui.backup_reminder(datetime.now().isoformat()) is None
+    old = (datetime.now() - timedelta(days=45)).isoformat()
+    assert "last backup was" in ui.backup_reminder(old)

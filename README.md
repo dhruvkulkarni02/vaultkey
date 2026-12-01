@@ -9,6 +9,9 @@
 
 VaultKey keeps your passwords in a single encrypted file on your own machine and never sends them to any server. Your master password is never stored, and nothing in the vault file lets anyone check a guess faster than running Argon2id.
 
+> [!WARNING]
+> **There is no password reset and no recovery.** If you forget your master password, or lose your vault file without a backup, your passwords are gone for good. Nobody, including the VaultKey authors, can get them back. Write the master password down somewhere safe, run `vk backup` regularly, and keep the backup somewhere other than this computer. See [Backup and Recovery](#-backup-and-recovery).
+
 ## ✨ What's New
 
 ### 2.2.1: security fixes
@@ -140,7 +143,7 @@ eval "$(vk unlock)"
 # Or open the full-screen app
 vk
 
-# Make a backup and keep it somewhere safe
+# Back up, then copy the .vkbak file somewhere other than this computer
 vk backup -o ~/vaultkey-backup.vkbak
 ```
 
@@ -215,7 +218,7 @@ vk backup -o ~/vault.vkbak                        # Back up to a specific file
 vk restore ~/vault.vkbak                          # Restore, also onto a new machine
 ```
 
-When you restore onto a machine with no vault, VaultKey asks for a master password for the restored vault. When a vault exists, the restored data keeps its current master password. Backups keep the password they were made with, even after you run `vk passwd`.
+When you restore onto a machine with no vault, VaultKey asks for a master password for the restored vault. When a vault exists, the restored data keeps its current master password. Backups keep the password they were made with, even after you run `vk passwd`. Read [Backup and Recovery](#-backup-and-recovery) before you rely on a backup.
 
 > In scripts, pass the backup password on stdin with `--password-stdin` (`vk restore` also takes `-y` to skip its confirmation). The old `-p/--password` option still works but warns: a password on the command line is visible to other programs and saved in your shell history.
 
@@ -280,6 +283,49 @@ Entries are listed on the left with a coloured strength dot and any problems; th
 
 `Ctrl+P` opens the command palette, which also lets you change the colour theme. The app uses your `vk unlock` session if there is one, and goes back to the lock screen after 5 idle minutes.
 
+## 💾 Backup and Recovery
+
+VaultKey has no account, no server and no reset. That keeps your passwords away from everyone else, and it also means **you are the only recovery plan**.
+
+### What can't be recovered
+
+| If… | Then… |
+|-----|-------|
+| you forget the master password | **every entry is lost**. Nobody can decrypt the vault: there is no reset, recovery key or support team. |
+| you forget a backup's password | that backup can't be opened |
+| the vault file is deleted or corrupted, the disk fails, or the computer is lost | everything since your last backup is lost |
+| you change the master password | old backups **still open with the old password**. If it may be known to someone, make a new backup and delete the old ones. |
+| you restore an older backup | entries added or changed since that backup are replaced. VaultKey keeps your vault as it was before as `<vault>.before-restore-<date>`. |
+| you run `vk init` when a vault exists | the old vault is renamed `<vault>.replaced-<date>`, not deleted |
+
+### Making backups
+
+```bash
+vk backup -o ~/vaultkey-backup.vkbak     # one encrypted file with every entry, its history and notes
+```
+
+- **Keep the master password somewhere safe outside the computer**, such as written down at home. A backup is useless without it, or without the backup's own password.
+- **Copy backups off the computer**: another drive, a USB stick, or cloud storage. The file is encrypted, so it's safe to store in the cloud, as long as your master password is strong.
+- **Back up after important changes**, and at least monthly. VaultKey reminds you (in `vk add`, `vk audit` and the app's top bar) if the vault has never been backed up, or not for 30 days.
+- **Keep a few older backups too**, in case the newest one has a problem.
+- **The vault file is also a backup**: a copy of `~/.vaultkey/passwords.encrypted` opens with your master password anywhere.
+- **Exports aren't backups.** `--include-passwords` exports are unencrypted, so delete them once you've used them.
+
+### Check that a backup restores
+
+Do this once after your first backup, and after changing your setup. It restores into a throwaway vault and leaves your real one alone:
+
+```bash
+VAULTKEY_VAULT=/tmp/restore-test.vault vk restore ~/vaultkey-backup.vkbak   # asks for the backup password, then a master password for the test vault
+VAULTKEY_VAULT=/tmp/restore-test.vault vk list                              # your entries should be there
+rm /tmp/restore-test.vault
+```
+
+### Restoring
+
+- **On a new computer**: install VaultKey and run `vk restore <file>`. You'll be asked for the backup password, then a master password for the restored vault.
+- **Over an existing vault**: `vk restore <file>` asks for confirmation and your current master password, replaces the contents, and keeps the previous vault as `<vault>.before-restore-<date>`.
+
 ## 📂 Where Your Data Lives
 
 | What | Location |
@@ -288,10 +334,13 @@ Entries are listed on the left with a coloured strength dot and any problems; th
 | Custom vault | Set `VAULTKEY_VAULT=/path/to/vault` |
 | Backups | Where you choose with `-o`; by default `vaultkey_backup_<timestamp>.vkbak` in the current directory |
 | Session | `~/.vaultkey/passwords.encrypted.session` while `vk unlock` is active. It holds only the address of the session agent, nothing secret |
+| Replaced vaults | `~/.vaultkey/passwords.encrypted.replaced-<date>` after `vk init`, and `.before-restore-<date>` after `vk restore`. Encrypted; delete them once you don't need them. |
 
 The vault is a single file. Copying it, together with your master password, is enough to open it anywhere.
 
 ## 🔒 Security Overview
+
+What VaultKey protects against, and what it doesn't, is in the **[threat model](THREAT_MODEL.md)**. To report a vulnerability, see **[SECURITY.md](SECURITY.md)**.
 
 - **Key derivation**: Argon2id with 3 iterations, 64 MB of memory and 4 lanes, and a random 32-byte salt per vault
 - **Encryption**: AES-256-GCM with a fresh random nonce on every save

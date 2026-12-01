@@ -115,6 +115,48 @@ def test_init_over_a_vault_keeps_the_old_one(run, vault_path):
     assert "gh-secret" in result.output
 
 
+def test_init_warns_there_is_no_recovery(run):
+    result = run(["init"], secrets=[MASTER, MASTER])
+    assert result.exit_code == 0
+    assert "no way to reset" in result.output and "vk backup" in result.output
+
+
+def test_reminds_to_back_up_until_there_is_a_backup(run, tmp_path):
+    init_vault(run)
+    result = run(["add", "-s", "a.com", "-u", "me"], secrets=[MASTER, "pw-a", "pw-a"])
+    assert "never been backed up" in result.output
+    run(["backup", "-o", str(tmp_path / "b.vkbak")], secrets=[MASTER], input="y\n")
+    result = run(["add", "-s", "b.com", "-u", "me"], secrets=[MASTER, "pw-b", "pw-b"])
+    assert result.exit_code == 0 and "backed up" not in result.output
+
+
+def test_restore_keeps_the_vault_it_replaces(run, vault_path, tmp_path):
+    init_vault(run)
+    add_entry(run, "old.com")
+    backup = str(tmp_path / "vault.vkbak")
+    run(["backup", "-o", backup], secrets=[MASTER], input="y\n")
+    add_entry(run, "added-after-backup.com")
+
+    result = run(["restore", backup], secrets=["wrong", MASTER], input="y\n")  # fails: nothing kept
+    assert result.exit_code == 1
+    assert not [n for n in os.listdir(os.path.dirname(vault_path)) if ".before-restore-" in n]
+
+    result = run(["restore", backup], secrets=[MASTER, MASTER], input="y\n")
+    assert result.exit_code == 0, result.output
+    assert "added or changed after that date are not in it" in " ".join(result.output.split())
+    kept = [n for n in os.listdir(os.path.dirname(vault_path)) if ".before-restore-" in n]
+    assert len(kept) == 1
+    result = run(["list"], secrets=[MASTER], vault=os.path.join(os.path.dirname(vault_path), kept[0]))
+    assert "added-after-backup.com" in result.output
+
+
+def test_passwd_warns_that_old_backups_keep_the_old_password(run):
+    init_vault(run)
+    result = run(["passwd"], secrets=[MASTER, NEW_MASTER, NEW_MASTER])
+    assert result.exit_code == 0
+    assert "OLD master password" in result.output
+
+
 def test_wrong_master_password_exits_nonzero(run):
     init_vault(run)
     result = run(["list"], secrets=["wrong"])

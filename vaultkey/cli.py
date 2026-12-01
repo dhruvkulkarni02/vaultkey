@@ -6,6 +6,7 @@ import functools
 import getpass
 import hashlib
 import os
+import shutil
 import sys
 from datetime import datetime
 from typing import Dict, List, Optional
@@ -127,6 +128,13 @@ def with_vault(command):
         finally:
             manager.lock()
     return wrapper
+
+
+def remind_to_back_up(pm: PasswordManager) -> None:
+    """Warn when the vault has never been backed up, or not recently"""
+    reminder = ui.backup_reminder(pm.get_vault_info()["last_backup"])
+    if reminder:
+        ui.warning(f"{reminder} Run 'vk backup'.")
 
 
 def resolve_site(pm: PasswordManager, query: str) -> str:
@@ -264,6 +272,9 @@ def init():
         if original == pm.storage.filename:
             ui.info(f"Your old vault is at {user(renamed)}. Delete it once you're sure you don't need it.")
     ui.success(f"Vault created at {user(pm.storage.filename)}")
+    ui.warning("There is no way to reset the master password or recover this vault without it. "
+               "Write it down and keep it somewhere safe.")
+    ui.info("Back up regularly with 'vk backup', and keep the backup somewhere other than this computer.")
     ui.info("Add your first password with 'vk add', or try 'vk interactive'.")
 
 
@@ -300,6 +311,7 @@ def add(pm, site, username, generate, length, no_symbols, notes, copy):
     ui.success(f"Saved [bold]{user(site)}[/]")
     if copy:
         copy_or_warn(password, "Password")
+    remind_to_back_up(pm)
 
 
 @cli.command()
@@ -606,6 +618,8 @@ def import_passwords(pm, file, file_format):
     if skipped:
         ui.warning(f"Skipped {len(skipped)} that already exist: {user(', '.join(skipped[:10]))}"
                    + (" …" if len(skipped) > 10 else ""))
+    ui.info("Delete the import file once you've checked the entries: it holds your passwords unencrypted.")
+    remind_to_back_up(pm)
 
 
 @cli.command('export-passwords')
@@ -712,6 +726,7 @@ def audit(pm, breaches, verbose, weak_only, old_only, as_json):
         'reused': sum(bool(r['reused_with']) for r in results),
         'breached': sum(r['breach_count'] > 0 for r in results),
         'breach_errors': breach_errors,
+        'last_backup': pm.get_vault_info()['last_backup'],
     }
     score = stats['strong'] / total * 100
     if stats['breached']:
@@ -779,6 +794,7 @@ def audit(pm, breaches, verbose, weak_only, old_only, as_json):
         todo.append("Check for breached passwords with 'vk audit -b'")
     for item in todo:
         ui.info(item)
+    remind_to_back_up(pm)
 
 
 @cli.command()
@@ -871,7 +887,10 @@ def backup(password_stdin, password, output):
 
         backup_path = pm.create_secure_backup(backup_password, output)
         ui.success(f"Backup created: {user(backup_path)}")
-        ui.info("This one file is all you need to restore. Keep it somewhere other than this computer.")
+        ui.info("This one file is all you need to restore. Copy it somewhere other than this computer: "
+                "if the computer is lost, a backup on it is lost too.")
+        if backup_password != master_password:
+            ui.warning("The backup has its own password. Without it, the backup can't be opened by anyone.")
     except (VaultError, ValueError, OSError) as e:
         ui.fail(f"Backup failed: {user(e)}")
     finally:
@@ -907,10 +926,21 @@ def restore(backup_file, password_stdin, password, yes):
         if not master_password:
             ui.fail("Restore cancelled")
 
+    # Keep the vault being replaced, in case the backup turns out to be older than expected
+    previous = None
+    if pm.storage.exists():
+        previous = f"{pm.storage.filename}.before-restore-{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        shutil.copy2(pm.storage.filename, previous)
+
     try:
         backup_date = pm.restore_from_backup(backup_file, backup_password, master_password)
         ui.success(f"Vault restored from the backup made on {user(backup_date[:10])}")
+        ui.info("Entries added or changed after that date are not in it.")
+        if previous:
+            ui.info(f"Your vault as it was before is at {user(previous)}. Delete it once you're sure you don't need it.")
     except Exception as e:
+        if previous:
+            os.remove(previous)
         ui.fail(f"Restore failed: {user(e)}")
     finally:
         if pm.unlocked:
@@ -933,8 +963,9 @@ def passwd():
 
         pm.change_master_password(current, new_password)
         end_session(pm.storage.filename)
-        ui.success("Master password changed")
-        ui.info("Existing backups keep the password they were created with. Any 'vk unlock' session has ended.")
+        ui.success("Master password changed. Any 'vk unlock' session has ended.")
+        ui.warning("Existing backups still open with your OLD master password. If it may be known to "
+                   "someone else, make a new backup with 'vk backup' and delete the old ones.")
     except (VaultError, ValueError, OSError) as e:
         ui.fail(f"Could not change the master password: {user(e)}")
     finally:
