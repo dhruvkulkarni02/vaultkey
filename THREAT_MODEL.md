@@ -1,6 +1,6 @@
 # VaultKey Threat Model
 
-This document describes what VaultKey protects, who it protects it from, how, and where those protections stop. It describes the current code on macOS, Linux and Windows; where Windows differs, see section 6. Changes since 2.2.2 are listed under Unreleased in [SECURITY.md](SECURITY.md#security-fixes), which also explains how to report a vulnerability.
+This document describes what VaultKey protects, who it protects it from, how, and where those protections stop. It covers VaultKey 2.2.3 and later on macOS, Linux and Windows; where Windows differs, see section 6. For how to report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 **In one sentence:** VaultKey keeps your passwords safe from anyone who gets a copy of your vault file but not your master password. It does not protect you from malware running as you, and nobody, including VaultKey, can get your passwords back if you lose the master password or every copy of the vault.
 

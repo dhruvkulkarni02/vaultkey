@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vaultkey-cli"
-version = "2.2.2"
+version = "2.2.3"
 description = "Local, offline CLI password manager with Argon2id key derivation and AES-256-GCM encryption"
 readme = "README.md"
 license = "MIT"
@@ -81,7 +81,7 @@ Repository = "https://github.com/dhruvkulkarni02/vaultkey"
 Documentation = "https://github.com/dhruvkulkarni02/vaultkey#readme"
 "Bug Reports" = "https://github.com/dhruvkulkarni02/vaultkey/issues"
 "Security Policy" = "https://github.com/dhruvkulkarni02/vaultkey/blob/main/SECURITY.md"
-Changelog = "https://github.com/dhruvkulkarni02/vaultkey/releases"
+Changelog = "https://github.com/dhruvkulkarni02/vaultkey/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 where = ["."]
