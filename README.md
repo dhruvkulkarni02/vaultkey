@@ -3,7 +3,7 @@
 [![Latest release](https://img.shields.io/github/v/release/dhruvkulkarni02/vaultkey)](https://github.com/dhruvkulkarni02/vaultkey/releases/latest)
 [![Tests](https://github.com/dhruvkulkarni02/vaultkey/actions/workflows/tests.yml/badge.svg)](https://github.com/dhruvkulkarni02/vaultkey/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 
 **Local, offline password manager with Argon2id key derivation and AES-256-GCM encryption**
 
@@ -109,7 +109,7 @@ Or install the latest source:
 pip install git+https://github.com/dhruvkulkarni02/vaultkey.git
 ```
 
-Both need Python 3.9+, and install the `vaultkey` and `vk` commands. You can also run `python -m vaultkey`. [pipx](https://pipx.pypa.io/) keeps VaultKey in its own environment: run `pipx install` with the same URL.
+Both need Python 3.11 or newer, and install the `vaultkey` and `vk` commands. You can also run `python -m vaultkey`. [pipx](https://pipx.pypa.io/) keeps VaultKey in its own environment: run `pipx install` with the same URL.
 
 ### Windows: standalone executable
 Download `VaultKey-Windows.zip` from the [latest release](https://github.com/dhruvkulkarni02/vaultkey/releases/latest), [verify it](#verifying-a-download), unzip it and run `VaultKey.bat`. Python is not required. The executable isn't code-signed, so SmartScreen may ask you to confirm the first time (**More info → Run anyway**).
@@ -205,7 +205,7 @@ vk status                                         # Is the vault unlocked, and f
 vk lock                                           # End the session for every shell
 ```
 
-`vk unlock` prints a line that sets `VAULTKEY_SESSION`; the `eval` runs it in your shell. Commands in that shell then work without the master password until the session has been idle for the timeout. In fish use `vk unlock | source`; in PowerShell, `vk unlock` prints a `$env:` line to run.
+`vk unlock` prints a line that sets `VAULTKEY_SESSION`; the `eval` runs it in your shell. Commands in that shell then work without the master password until the session has been idle for the timeout. In fish use `vk unlock | source`; in PowerShell, `vk unlock | Invoke-Expression`, which keeps the token out of your PowerShell history.
 
 Every program you start from that shell inherits `VAULTKEY_SESSION` and can use the vault while the session lasts, so run `vk lock` before running code you don't trust.
 
@@ -305,7 +305,7 @@ VaultKey has no account, no server and no reset. That keeps your passwords away 
 | you forget the master password | **every entry is lost**. Nobody can decrypt the vault: there is no reset, recovery key or support team. |
 | you forget a backup's password | that backup can't be opened |
 | the vault file is deleted or corrupted, the disk fails, or the computer is lost | everything since your last backup is lost |
-| you change the master password | old backups **still open with the old password**. If it may be known to someone, make a new backup and delete the old ones. |
+| you change the master password | old backups **still open with the old password**. If it may be known to someone, make a new backup and delete the old ones. `vk passwd` re-encrypts the copies `vk restore` kept, and lists any other old copies beside the vault and offers to delete them. |
 | you restore an older backup | entries added or changed since that backup are replaced. VaultKey keeps your vault as it was before as `<vault>.before-restore-<date>`. |
 | you run `vk init` when a vault exists | the old vault is renamed `<vault>.replaced-<date>`, not deleted |
 
@@ -346,8 +346,11 @@ rm /tmp/restore-test.vault
 | Backups | Where you choose with `-o`; by default `vaultkey_backup_<timestamp>.vkbak` in the current directory |
 | Session | `~/.vaultkey/passwords.encrypted.session` while `vk unlock` is active. It holds only the address of the session agent, nothing secret |
 | Replaced vaults | `~/.vaultkey/passwords.encrypted.replaced-<date>` after `vk init`, and `.before-restore-<date>` after `vk restore`. Encrypted; delete them once you don't need them. |
+| Lock file | `~/.vaultkey/passwords.encrypted.lock`: empty. It stops two VaultKeys (the app and a `vk` command, say) from saving at the same moment. |
 
 The vault is a single file. Copying it, together with your master password, is enough to open it anywhere.
+
+On Windows, `~` is your user folder (`C:\Users\<you>`), and the files get their permissions from the folder they're in, not from Unix modes. Your user folder is private to you by default; if you keep the vault or exports elsewhere, check who can read that folder.
 
 ## 🔒 Security Overview
 
@@ -358,6 +361,7 @@ What VaultKey protects against, and what it doesn't, is in the **[threat model](
 - **Self-describing header**: the KDF settings and salt are stored in the vault and authenticated with the ciphertext, so changing them is detected. Absurd settings in a crafted file are rejected before any work is done.
 - **Nothing to check guesses against**: the only way to test a master password is to run Argon2id and attempt decryption
 - **Atomic, private files**: the vault and backups are written to a temporary file with mode 0600, flushed to disk, and renamed into place
+- **Safe with several VaultKeys open**: each save takes a lock and starts from the latest saved vault, so the app and `vk` commands running at the same time don't overwrite each other's changes
 - **Clipboard**: clearing is handed to a small background process, which receives only a keyed fingerprint of the password, never the password itself. On macOS and Windows, copied passwords are marked as secret, so clipboard history (Win+V), clipboard managers and syncing to your other devices skip them. On Linux, clipboard managers may still keep a copy.
 - **Safe output**: control characters in entry names, usernames and notes are shown as `�`, so an imported file can't send escape sequences to your terminal
 - **Private exports**: export files are created owner-only (0600), replacing any existing file or symlink rather than writing through it, and never include old passwords
@@ -494,7 +498,7 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Tests run with low Argon2 settings so they finish in seconds. CI runs them on Ubuntu, macOS and Windows with Python 3.9, 3.12 and 3.13.
+Tests run with low Argon2 settings so they finish in seconds. CI runs them on Ubuntu, macOS and Windows with Python 3.11, 3.13 and 3.14.
 
 ### Download Statistics
 
@@ -504,7 +508,7 @@ Homebrew's analytics don't cover third-party taps, so GitHub release downloads s
 scripts/download-stats.sh | awk -F, '{sum[$2" "$3] += $5} END {for (k in sum) print k, sum[k]}' | sort
 ```
 
-The [Download Stats](.github/workflows/stats.yml) workflow runs this daily and appends the rows to `stats/downloads.csv` on the [`stats`](https://github.com/dhruvkulkarni02/vaultkey/tree/stats) branch, since GitHub keeps clone and view counts for only 14 days. The traffic metrics need a repository secret named `STATS_TOKEN`: a fine-grained personal access token with access to both repositories and the **Administration: Read-only** permission. Without it the workflow records download counts only and logs a warning.
+The [Download Stats](.github/workflows/stats.yml) workflow records the download counts daily in `stats/downloads.csv` on the [`stats`](https://github.com/dhruvkulkarni02/vaultkey/tree/stats) branch. It uses only the workflow's own short-lived token, so no secret is stored. That token can't read clone and view counts, which GitHub keeps for only 14 days, so run the script above yourself to see those.
 
 ### Contributing
 
