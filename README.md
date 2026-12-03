@@ -7,7 +7,9 @@
 
 A local, offline password manager for the terminal. VaultKey stores every entry in one file encrypted with AES-256-GCM under an Argon2id-derived key. There is no account and no server, and nothing leaves your machine except optional k-anonymity breach lookups.
 
-![The VaultKey app](assets/screenshots/app.svg)
+![VaultKey demo: unlocking the vault, browsing entries, filtering problem passwords, generating a password and running an audit](assets/demo.gif)
+
+<sub>Recorded against a throwaway demo vault with fake entries.</sub>
 
 > [!WARNING]
 > **There is no password reset.** If you forget your master password, or lose the vault without a backup, the data cannot be recovered by anyone. Keep the master password somewhere safe and run `vk backup` regularly. See [Backup and recovery](#backup-and-recovery).
