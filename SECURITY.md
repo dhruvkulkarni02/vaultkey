@@ -3,7 +3,7 @@
 VaultKey is a password manager, so security problems in it matter. Thank you for helping keep it safe.
 
 - **What VaultKey protects against, and what it doesn't:** [THREAT_MODEL.md](THREAT_MODEL.md)
-- **Backing up, and what can't be recovered:** [README: Backup and Recovery](README.md#-backup-and-recovery)
+- **Backing up, and what can't be recovered:** [README: Backup and Recovery](README.md#backup-and-recovery)
 
 ## Supported Versions
 
@@ -58,7 +58,7 @@ The threat model lists these as not protected:
 ## Using VaultKey Safely
 
 - **Choose a strong master password:** four or more random words. It cannot be reset or recovered.
-- **Back up, off this computer:** run `vk backup` and keep the file on another device or in cloud storage. Check that you can restore it. See [Backup and Recovery](README.md#-backup-and-recovery).
+- **Back up, off this computer:** run `vk backup` and keep the file on another device or in cloud storage. Check that you can restore it. See [Backup and Recovery](README.md#backup-and-recovery).
 - **Lock sessions** with `vk lock` when you're done, and always before running code you don't trust: programs started from that shell can use the session.
 - **Treat plaintext exports as passwords:** delete `--include-passwords` exports as soon as you've used them.
 - **Turn on full-disk encryption** (FileVault, BitLocker, LUKS), so a lost laptop doesn't also hand over a copy of the vault to guess against.

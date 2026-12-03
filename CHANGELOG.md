@@ -15,7 +15,7 @@ Security fixes are also listed, with what each one protected against, in [SECURI
 
 - **Backup reminders**: VaultKey remembers when you last ran `vk backup`, and `vk add`, `vk audit` and the app's top bar remind you if you never have, or not for 30 days.
 - **Safer restores**: `vk restore` keeps your vault as it was as `<vault>.before-restore-<date>`.
-- **Clear warnings** that a forgotten master password can't be recovered, and that old backups keep the old password after `vk passwd`. See [Backup and Recovery](README.md#-backup-and-recovery).
+- **Clear warnings** that a forgotten master password can't be recovered, and that old backups keep the old password after `vk passwd`. See [Backup and Recovery](README.md#backup-and-recovery).
 - **Copied passwords stay out of clipboard history** and cross-device sync on macOS and Windows.
 - **Imported entries can't send escape sequences** to your terminal.
 - **Exports are always private** (0600, never written through an existing file or symlink) and leave out old passwords.
@@ -48,7 +48,7 @@ Security fixes are also listed, with what each one protected against, in [SECURI
 
 - **New vault format**: AES-256-GCM encryption with an Argon2id key. The salt and KDF settings live in the vault file's header, so there is no separate `salt.bin` to lose.
 - **Fast offline guessing removed**: the old format stored a check value derived from a plain SHA-256 of the master password. Anyone with a copy of the vault could test guesses at SHA-256 speed and skip Argon2. That value is gone.
-- **Automatic migration**: older vaults are converted the first time you unlock them. See [Upgrading from 1.0.x](README.md#-upgrading-from-10x).
+- **Automatic migration**: older vaults are converted the first time you unlock them. See [Upgrading from 1.0.x](README.md#files-and-locations).
 - **Crash-safe saves**: the vault is written to a temporary file and then swapped in. A crash or full disk can no longer corrupt it.
 - **Self-contained backups**: `vk backup` writes one file that is all you need, and `vk restore` now works on a new machine with no vault yet.
 - **Clipboard auto-clear that works**: `vk cp` and `vk get --copy` now clear the clipboard after the timeout, even though the command has already exited.
