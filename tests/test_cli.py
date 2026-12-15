@@ -47,7 +47,7 @@ def fake_clipboard(monkeypatch):
     monkeypatch.setattr(clipboard, "copy_concealed", lambda text: False)  # never the real clipboard
     started = []
     monkeypatch.setattr(clipboard, "_start_clearer",
-                        lambda text, previous, timeout: started.append((text, previous, timeout)))
+                        lambda text, timeout: started.append((text, timeout)))
     return board, started
 
 
@@ -376,7 +376,7 @@ def test_cp_copies_and_schedules_clearing(run, fake_clipboard):
     result = run(["cp", "github.com", "-t", "15"], secrets=[MASTER])
     assert result.exit_code == 0, result.output
     assert board["value"] == "gh-secret"
-    assert started == [("gh-secret", "previous", 15)]
+    assert started == [("gh-secret", 15)]
 
     run(["cp", "github.com", "--username"], secrets=[MASTER])
     assert board["value"] == "octocat"
@@ -403,9 +403,46 @@ def test_backup_with_session_asks_for_a_backup_password(run, tmp_path):
     add_entry(run)
     token = start_session(run)
     backup = str(tmp_path / "vault.vkbak")
-    result = run(["backup", "-o", backup], secrets=["backup-pw", "backup-pw"], session=token)
+    result = run(["backup", "-o", backup], secrets=[NEW_MASTER, NEW_MASTER], session=token)
     assert result.exit_code == 0, result.output
     assert os.path.exists(backup)
+
+
+def test_weak_backup_password_needs_confirmation(run, tmp_path):
+    init_vault(run)
+    token = start_session(run)
+    backup = str(tmp_path / "vault.vkbak")
+    result = run(["backup", "-o", backup], secrets=["backup-pw", "backup-pw"], input="n\n", session=token)
+    assert result.exit_code == 1 and "backup password is weak" in result.output
+    assert not os.path.exists(backup)
+
+    result = run(["backup", "-o", backup], secrets=["backup-pw", "backup-pw"], input="y\n", session=token)
+    assert result.exit_code == 0, result.output
+    assert os.path.exists(backup)
+
+
+def test_weak_scripted_backup_password_warns_without_asking(run, tmp_path):
+    init_vault(run)
+    backup = str(tmp_path / "vault.vkbak")
+    result = run(["backup", "-o", backup, "--password-stdin"], secrets=[MASTER], input="short\n")
+    assert result.exit_code == 0, result.output
+    assert "backup password is weak" in result.output
+
+
+def test_csv_export_warns_about_spreadsheet_formulas(run, tmp_path):
+    init_vault(run)
+    add_entry(run, "plain.com", "Ordinary-Pass-123")
+    out = str(tmp_path / "export.csv")
+    result = run(["export-passwords", "-o", out, "--include-passwords"], secrets=[MASTER])
+    assert result.exit_code == 0, result.output
+    assert "spreadsheet" not in result.output.lower()
+
+    add_entry(run, "=HYPERLINK(1)", "Ordinary-Pass-123")
+    add_entry(run, "dash.com", "-starts-with-a-dash")
+    result = run(["export-passwords", "-o", out, "--include-passwords"], secrets=[MASTER])
+    assert result.exit_code == 0, result.output
+    assert "2 entries" in result.output and "Excel" in result.output
+    assert "=HYPERLINK(1)" in open(out).read()  # the data itself is exported unchanged
 
 
 def test_backup_and_restore_read_the_password_from_stdin(run, tmp_path):
@@ -512,7 +549,7 @@ def test_status_without_vault(run):
     assert result.exit_code == 0 and "vk init" in result.output
 
 
-def test_clearer_restores_previous_content_only_if_unchanged(monkeypatch):
+def test_clearer_clears_only_if_unchanged(monkeypatch):
     board = {"value": "secret"}
     monkeypatch.setitem(sys.modules, "pyperclip", types.SimpleNamespace(
         copy=lambda text: board.__setitem__("value", text),
@@ -528,7 +565,7 @@ def test_clearer_restores_previous_content_only_if_unchanged(monkeypatch):
             self.stdin.close = lambda: captured.__setitem__("payload", self.stdin.getvalue())
 
     monkeypatch.setattr(helpers.subprocess, "Popen", FakePopen)
-    clipboard._start_clearer("secret", "previous", 0)
+    clipboard._start_clearer("secret", 0)
 
     assert "_clear-clipboard" in captured["command"][-1]
     payload = json.loads(captured["payload"])
@@ -536,7 +573,7 @@ def test_clearer_restores_previous_content_only_if_unchanged(monkeypatch):
 
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
     clipboard.run_clearer()
-    assert board["value"] == "previous"
+    assert board["value"] == ""
 
     board["value"] = "something the user copied later"
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))

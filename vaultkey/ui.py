@@ -134,3 +134,15 @@ def entry_json(site: str, entry: dict, include_password: bool) -> dict:
     if include_password:
         data["password"] = entry.get("password", "")
     return data
+
+
+def formula_warning(sites: list) -> Optional[str]:
+    """Warning for a CSV export with entries a spreadsheet app would run as formulas"""
+    if not sites:
+        return None
+    names = ", ".join(clean(site) for site in sites[:5]) + (" …" if len(sites) > 5 else "")
+    one = len(sites) == 1
+    return (f"{len(sites)} entr{'y' if one else 'ies'} ({names}) {'has a field' if one else 'have fields'} "
+            "starting with =, +, - or @. Spreadsheet apps may run these as formulas, which can send data from "
+            "the file to a website. Don't open this file in Excel, Numbers or Google Sheets; import it straight "
+            "into the other password manager.")

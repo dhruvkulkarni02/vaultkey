@@ -24,6 +24,7 @@ from vaultkey.portability import VaultImporter
 from vaultkey.session import start_session
 
 MASTER = "correct horse battery staple"
+EXPORT_PASSWORD = "purple elephant marching quietly"
 
 
 @pytest.fixture
@@ -262,15 +263,38 @@ def test_export_encrypted_roundtrip(pm, tmp_path):
         screen = app.screen
         assert isinstance(screen, ExportScreen)
         screen.query_one("#path", Input).value = str(target)
-        screen.query_one("#export-password", Input).value = "export-pw"
-        screen.query_one("#export-confirm", Input).value = "export-pw"
+        screen.query_one("#export-password", Input).value = EXPORT_PASSWORD
+        screen.query_one("#export-confirm", Input).value = EXPORT_PASSWORD
         await click(pilot, "#export")
         await settle(app, pilot)
         assert isinstance(app.screen, VaultScreen)
 
     run(pm, scenario)
-    entries = VaultImporter().import_file(str(target), "vaultkey", "export-pw")
+    entries = VaultImporter().import_file(str(target), "vaultkey", EXPORT_PASSWORD)
     assert entries["github.com"]["password"] == "gh-secret-Xq7#vB2!"
+
+
+def test_weak_export_and_backup_passwords_need_confirmation(pm, tmp_path):
+    async def scenario(app, pilot):
+        for key, fields, button, target in (("x", ("#export-password", "#export-confirm"), "#export", "e.vkexport"),
+                                            ("b", ("#password", "#confirm"), "#create", "b.vkbak")):
+            await pilot.press(key)
+            screen = app.screen
+            screen.query_one("#path", Input).value = str(tmp_path / target)
+            for field in fields:
+                screen.query_one(field, Input).value = "weak-pw"
+            await pilot.pause()
+            await click(pilot, button)
+            await settle(app, pilot)
+            assert app.screen is screen and "weak" in plain(screen.query_one("#error", Static))
+            assert not (tmp_path / target).exists()
+
+            screen.query_one("#accept-weak", Checkbox).value = True
+            await click(pilot, button)
+            await settle(app, pilot)
+            assert isinstance(app.screen, VaultScreen) and (tmp_path / target).exists()
+
+    run(pm, scenario)
 
 
 def test_export_csv_hides_passwords_unless_asked(pm, tmp_path):
@@ -297,15 +321,15 @@ def test_backup(pm, tmp_path):
         assert "back up" in plain(app.screen.query_one("#stats", Static))  # never backed up yet
         await pilot.press("b")
         app.screen.query_one("#path", Input).value = str(target)
-        app.screen.query_one("#password", Input).value = "backup-pw"
-        app.screen.query_one("#confirm", Input).value = "backup-pw"
+        app.screen.query_one("#password", Input).value = EXPORT_PASSWORD
+        app.screen.query_one("#confirm", Input).value = EXPORT_PASSWORD
         await click(pilot, "#create")
         await settle(app, pilot)
         assert "back up" not in plain(app.screen.query_one("#stats", Static))
 
     run(pm, scenario)
     restored = PasswordManager(str(tmp_path / "restored"))
-    restored.restore_from_backup(str(target), "backup-pw", master_password=MASTER)
+    restored.restore_from_backup(str(target), EXPORT_PASSWORD, master_password=MASTER)
     assert restored.get_password("github.com")["username"] == "octocat"
 
 

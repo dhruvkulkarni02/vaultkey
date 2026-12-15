@@ -356,7 +356,24 @@ class VaultImporter:
 
 class VaultExporter:
     """Export passwords to various formats"""
-    
+
+    # A spreadsheet app opening a CSV runs a cell that starts with one of these as a formula
+    FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+    @classmethod
+    def formula_risks(cls, passwords: Dict[str, Dict]) -> List[str]:
+        """
+        Entries with a field a spreadsheet app would treat as a formula.
+
+        Exports are written exactly as stored, so they import correctly into
+        other password managers; callers warn instead of altering the data.
+        """
+        return sorted(
+            site for site, data in passwords.items()
+            if any(str(value).startswith(cls.FORMULA_PREFIXES) for value in
+                   (site, data.get('username', ''), data.get('password', ''), data.get('notes', '')))
+        )
+
     def export_passwords(self, passwords: Dict[str, Dict], format_type: str, 
                         filepath: str = None, master_password: str = None) -> str:
         """

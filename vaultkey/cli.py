@@ -72,13 +72,24 @@ def prompt_new_master_password() -> Optional[str]:
         ui.error("The master password must not be empty")
         return None
 
-    score = PasswordStrength().analyze(password)['score']
-    if len(password) < 12 or score < 60:
-        ui.warning("This master password is weak. Anyone who copies your vault file can try to guess it offline.")
-        ui.info("A long passphrase of several random words is strong and easy to remember.")
-        if not click.confirm("Use it anyway?", default=False, err=True):
-            return None
+    if is_weak_password(password) and not confirm_weak_password(
+            "This master password is weak. Anyone who copies your vault file can try to guess it offline."):
+        return None
     return password
+
+
+def is_weak_password(password: str) -> bool:
+    return len(password) < 12 or PasswordStrength().analyze(password)['score'] < 60
+
+
+def confirm_weak_password(warning: str) -> bool:
+    """Explain why a password is weak and ask whether to use it anyway"""
+    ui.warning(warning)
+    ui.info("A long passphrase of several random words is strong and easy to remember.")
+    return click.confirm("Use it anyway?", default=False, err=True)
+
+
+WEAK_BACKUP_WARNING = "This backup password is weak. Anyone who gets a copy of the backup can try to guess it offline."
 
 
 def unlock_with_password(pm: PasswordManager) -> str:
@@ -175,8 +186,8 @@ def complete_site(ctx, param, incomplete: str) -> List[CompletionItem]:
 
 
 def secure_clipboard_copy(password: str, timeout: int = 30) -> bool:
-    """Copy password to clipboard; it is cleared (and the previous content restored)
-    after `timeout` seconds, even if this process has exited by then"""
+    """Copy password to clipboard; it is cleared after `timeout` seconds,
+    even if this process has exited by then"""
     try:
         return copy_with_autoclear(password, timeout)
     except Exception:
@@ -659,6 +670,10 @@ def export_passwords(pm, file_format, output, include_passwords):
     VaultExporter().export_passwords(export_data, file_format, filename)
 
     ui.success(f"Exported {len(export_data)} entries to {user(filename)}")
+    if file_format == 'csv':
+        warning = ui.formula_warning(VaultExporter.formula_risks(export_data))
+        if warning:
+            ui.warning(user(warning))
     if include_passwords:
         ui.warning("This file contains your passwords unencrypted. Delete it as soon as you're done.")
     else:
@@ -877,6 +892,8 @@ def backup(password_stdin, password, output):
     """Create secure encrypted backup of your vault"""
     pm = get_password_manager()
     backup_password = password_from_options(password, password_stdin)
+    if backup_password and is_weak_password(backup_password):
+        ui.warning(WEAK_BACKUP_WARNING)  # scripted: warn, but don't stop to ask
     master_password = open_vault(pm)
 
     try:
@@ -888,6 +905,8 @@ def backup(password_stdin, password, output):
                 backup_password = getpass.getpass("Backup password: ")
                 if not backup_password or getpass.getpass("Confirm backup password: ") != backup_password:
                     ui.fail("Backup passwords are empty or don't match")
+                if is_weak_password(backup_password) and not confirm_weak_password(WEAK_BACKUP_WARNING):
+                    ui.fail("Backup cancelled")
 
         backup_path = pm.create_secure_backup(backup_password, output)
         ui.success(f"Backup created: {user(backup_path)}")

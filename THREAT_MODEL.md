@@ -81,6 +81,7 @@ VaultKey does **not** trust:
 | Threat | Mitigation | Residual risk |
 |--------|------------|---------------|
 | Guess the master password offline | Argon2id (3 passes, 64 MiB, 4 lanes) with a random 32-byte salt per file, so each guess is slow and precomputation is useless. Nothing is stored that checks a guess faster than a full decryption. `vk init` and `vk passwd` warn about weak master passwords. | A weak master password can still be guessed. Use four or more random words. |
+| Guess the password of a backup or encrypted export offline | The same Argon2id envelope as the vault. Weak backup and export passwords get the same warning as weak master passwords, and need confirming (`--password-stdin` only warns, so scripts keep working). | Backups are meant to be stored off the computer, where copies are easier to obtain. A weak password that is confirmed anyway can still be guessed. |
 | Read or change the vault without the key | AES-256-GCM. The header (KDF, parameters, salt) is authenticated as associated data, so any change is detected. A fresh random 96-bit nonce is used for every write. | None known |
 | Weaken the KDF by editing the header | The header is authenticated, and parameters change the key, so an edited header simply fails to decrypt | None known |
 | Recover data from VaultKey 1.0.x files | 1.0.x vaults are converted on first unlock, and the user is told to change the master password | Old 1.0.x copies elsewhere still allow fast guessing until the master password is changed |
@@ -117,7 +118,7 @@ VaultKey does **not** trust:
 | Read passwords off the screen | Passwords are masked unless you ask (`--show`, `r` in the app). In the app they hide again after 30 s or when you move to another entry. | Anything already printed stays in the terminal scrollback |
 | Use an unlocked app | The app locks after 5 idle minutes by default (`--lock-after`). In the app, 5 wrong passwords lock you out for 5 minutes. | Failed attempts aren't counted across separate `vk` commands; Argon2id's cost is the real limit |
 | Use an unlocked session | Sessions end after 15 idle minutes (`vk unlock -t`), on `vk lock` or `vk passwd`, and at restart. The agent then exits and the key is gone. | While a session lasts, anyone at that shell can use the vault |
-| Paste a password left on the clipboard | Cleared after 30 s (`-t`). The previous clipboard content is restored only if the clipboard still holds the password. On macOS and Windows, copies are kept out of clipboard history, clipboard managers and cross-device sync. | On Linux, clipboard managers may keep a copy. Remote desktop sessions (such as Windows Remote Desktop) can pass the clipboard to the connecting computer. |
+| Paste a password left on the clipboard | Cleared after 30 s (`-t`), unless something else has been copied since. The previous clipboard content isn't restored, since it may be another password copied moments earlier. On macOS and Windows, copies are kept out of clipboard history, clipboard managers and cross-device sync. | On Linux, clipboard managers may keep a copy. Remote desktop sessions (such as Windows Remote Desktop) can pass the clipboard to the connecting computer. |
 
 ### Supply chain (A6)
 
@@ -158,6 +159,8 @@ These are the only ways passwords leave VaultKey unencrypted. Each happens only 
 - `--json` output from `vk get`, and `vk search -p --json`
 - `vk cp`, `--copy`, and `c`/Enter in the app put a password on the clipboard
 - `vk export-passwords --include-passwords`, and plaintext exports from the app, write CSV or JSON files
+
+CSV exports are written exactly as stored, so they import correctly into other password managers. Spreadsheet apps run a cell starting with `=`, `+`, `-` or `@` as a formula, which can send data from the file to a website, so VaultKey warns when an exported entry has such a field. Import CSV exports straight into the other password manager rather than opening them in a spreadsheet.
 
 ## 8. Data loss and recovery (A8)
 
