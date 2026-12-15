@@ -23,8 +23,10 @@ def copy_with_autoclear(text: str, timeout: int = 30) -> bool:
     """
     Copy text to the clipboard and clear it after `timeout` seconds.
 
-    The previous clipboard content is restored, but only if the clipboard still
-    holds `text` by then - anything copied in the meantime is left alone.
+    The clipboard is cleared only if it still holds `text` by then - anything
+    copied in the meantime is left alone. The previous content isn't restored:
+    it may be another secret copied moments earlier, which would then never be
+    cleared.
 
     Returns:
         False if clipboard support (pyperclip) is unavailable, True otherwise
@@ -34,15 +36,10 @@ def copy_with_autoclear(text: str, timeout: int = 30) -> bool:
     except ImportError:
         return False
 
-    try:
-        previous = pyperclip.paste()
-    except Exception:
-        previous = ""
-
     if not copy_concealed(text):
         pyperclip.copy(text)
     if timeout > 0:
-        _start_clearer(text, previous, timeout)
+        _start_clearer(text, timeout)
     return True
 
 
@@ -50,7 +47,7 @@ def _fingerprint(key: bytes, text: str) -> str:
     return hmac.new(key, text.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def _start_clearer(text: str, previous: str, timeout: int) -> None:
+def _start_clearer(text: str, timeout: int) -> None:
     """Start a detached process that runs run_clearer() after this one exits"""
     # The helper only gets a keyed fingerprint of the secret (through a pipe,
     # never argv), which is enough to check whether the clipboard still holds it.
@@ -59,7 +56,6 @@ def _start_clearer(text: str, previous: str, timeout: int) -> None:
         "timeout": timeout,
         "key": key.hex(),
         "fingerprint": _fingerprint(key, text),
-        "restore": previous,
     })
 
     process = spawn_helper("_clear-clipboard")
@@ -75,7 +71,7 @@ def run_clearer() -> None:
     import pyperclip
     current = pyperclip.paste()
     if hmac.compare_digest(_fingerprint(bytes.fromhex(job["key"]), current), job["fingerprint"]):
-        pyperclip.copy(job["restore"] or "")
+        pyperclip.copy("")
 
 
 def copy_concealed(text: str) -> bool:

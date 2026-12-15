@@ -977,7 +977,9 @@ class ExportScreen(Dialog):
             yield Input(self.default_path("vaultkey"), id="path")
             yield Checkbox("Include passwords", False, id="include", classes="hidden")
             yield Input(password=True, placeholder="Password for the export file", id="export-password")
+            yield Static(id="strength")
             yield Input(password=True, placeholder="Confirm password", id="export-confirm")
+            yield Checkbox("Use it even though it's weak", id="accept-weak", classes="hidden")
             yield Static(id="warning")
             yield Static(id="error")
             with Horizontal(classes="buttons"):
@@ -995,7 +997,16 @@ class ExportScreen(Dialog):
         self.query_one("#include").set_class(encrypted, "hidden")
         for selector in ("#export-password", "#export-confirm"):
             self.query_one(selector).set_class(not encrypted, "hidden")
+        self.update_strength()
         self.update_warning()
+
+    @on(Input.Changed, "#export-password")
+    def update_strength(self) -> None:
+        password = self.query_one("#export-password", Input).value
+        encrypted = self.query_one("#format", Select).value == "vaultkey"
+        self.query_one("#strength", Static).update(password_feedback(password) if encrypted else "")
+        self.query_one("#accept-weak").set_class(
+            not (encrypted and password and is_weak_master_password(password)), "hidden")
 
     @on(Checkbox.Changed, "#include")
     def update_warning(self) -> None:
@@ -1018,6 +1029,9 @@ class ExportScreen(Dialog):
                 return self.show_error("Choose a password for the export file")
             if password != self.query_one("#export-confirm", Input).value:
                 return self.show_error("The passwords don't match")
+            if is_weak_master_password(password) and not self.query_one("#accept-weak", Checkbox).value:
+                return self.show_error("This password is weak, and anyone who gets a copy of the file can try to "
+                                       "guess it offline. Choose a stronger one, or tick the box.")
         self.query_one("#export", Button).disabled = True
         self.write(file_format, path, self.query_one("#include", Checkbox).value, password)
 
@@ -1035,10 +1049,14 @@ class ExportScreen(Dialog):
         except Exception as e:
             self.app.call_from_thread(self.failed, str(e))
             return
-        self.app.call_from_thread(self.done, path, len(data))
+        risky = VaultExporter.formula_risks(data) if file_format in ("csv", "bitwarden", "lastpass") else []
+        self.app.call_from_thread(self.done, path, len(data), risky)
 
-    def done(self, path: str, count: int) -> None:
+    def done(self, path: str, count: int, risky: List[str]) -> None:
         self.app.notify(f"Exported {count} entries to {path}", title="Export")
+        if risky:
+            self.app.notify(ui.formula_warning(risky), title="Don't open this in a spreadsheet",
+                            severity="warning", timeout=30)
         self.dismiss(path)
 
     def failed(self, message: str) -> None:
@@ -1063,7 +1081,9 @@ class BackupScreen(Dialog):
             yield Label("Backup password (can be your master password). Without it, the backup can't be opened.",
                         classes="field-label")
             yield Input(password=True, id="password")
+            yield Static(id="strength")
             yield Input(password=True, placeholder="Confirm backup password", id="confirm")
+            yield Checkbox("Use it even though it's weak", id="accept-weak", classes="hidden")
             yield Static(id="error")
             with Horizontal(classes="buttons"):
                 yield Button("Cancel", id="cancel")
@@ -1071,6 +1091,11 @@ class BackupScreen(Dialog):
 
     def on_mount(self) -> None:
         self.query_one("#password", Input).focus()
+
+    @on(Input.Changed, "#password")
+    def update_strength(self, event: Input.Changed) -> None:
+        self.query_one("#strength", Static).update(password_feedback(event.value))
+        self.query_one("#accept-weak").set_class(not (event.value and is_weak_master_password(event.value)), "hidden")
 
     @on(Input.Submitted, "#confirm")
     @on(Button.Pressed, "#create")
@@ -1083,6 +1108,9 @@ class BackupScreen(Dialog):
             return self.show_error("Choose a backup password")
         if password != self.query_one("#confirm", Input).value:
             return self.show_error("The passwords don't match")
+        if is_weak_master_password(password) and not self.query_one("#accept-weak", Checkbox).value:
+            return self.show_error("This password is weak, and anyone who gets a copy of the backup can try to "
+                                   "guess it offline. Choose a stronger one, or tick the box.")
         self.query_one("#create", Button).disabled = True
         self.query_one("#error", Static).update(Text("Encrypting…", style="dim"))
         self.write(path, password)
